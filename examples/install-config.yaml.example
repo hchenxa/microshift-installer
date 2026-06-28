@@ -1,0 +1,55 @@
+# install-config.yaml.example
+#
+# Copy this file to your asset directory (e.g. ./my-cluster/install-config.yaml)
+# and fill in the values, then run:
+#
+#   microshift-installer create cluster --dir=./my-cluster
+#
+# ---------------------------------------------------------------------------
+# Required fields are marked with [required].
+# Optional fields show their default value.
+# ---------------------------------------------------------------------------
+
+apiVersion: v1                                          # [required]
+metadata:
+  name: my-cluster                                      # [required] used for resource naming (VPC, instances, DNS)
+baseDomain: example.com                                  # [required] Route53 public hosted zone (AWS) or Cloud DNS managed zone (GCP)
+
+# Cloud provider selection
+cloudProvider: aws                                      # [required] "aws" or "gcp"
+ocpVersion: "4.14"                                      # [optional] default: "4.14"
+
+# OpenShift pull secret (inline JSON)
+# Download from: https://console.redhat.com/openshift/downloads#tool-pull-secret
+pullSecret: '{"auths":{"cloud.openshift.com":{"auth":"<base64-credentials>"}}}'   # [required]
+
+# SSH public key for node access
+sshKey: |                                               # [required] content of ~/.ssh/id_rsa.pub
+  ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ...
+sshPrivateKeyPath: ~/.ssh/id_rsa                         # [optional] default: ~/.ssh/id_rsa
+
+# Red Hat Subscription Manager credentials
+rhsm:                                                   # [required]
+  username: your-rhn-username                           # [required]
+  password: your-rhn-password                           # [required]
+
+# ── Platform: AWS ──────────────────────────────────────────────────────────
+platform:
+  aws:                                                  # required when cloudProvider = "aws"
+    region: us-east-2                                   # [optional] default: us-east-2
+    instanceType: t2.medium                             # [optional] default: t2.medium
+
+  # ── Platform: GCP ────────────────────────────────────────────────────────
+  gcp:                                                  # required when cloudProvider = "gcp"
+    project: my-gcp-project                             # [required for GCP]
+    region: us-central1                                 # [optional] default: us-central1
+    zone: us-central1-a                                 # [optional] default: us-central1-a
+    machineType: e2-standard-2                          # [optional] default: e2-standard-2
+    bootDiskSizeGB: 30                                  # [optional] default: 30
+    # credentialsPath: /path/to/sa-key.json             # [optional] GCP SA key; falls back to ADC if unset
+
+# ── Network ────────────────────────────────────────────────────────────────
+network:
+  vpcCIDR: 10.0.0.0/16                                  # [optional] default: 10.0.0.0/16
+  publicSubnetCIDR: 10.0.0.0/20                         # [optional] default: 10.0.0.0/20
+  privateSubnetCIDR: 10.0.16.0/20                       # [optional] default: 10.0.16.0/20

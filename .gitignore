@@ -1,0 +1,26 @@
+# Binary
+microshift-installer
+microshift-installer.exe
+
+# Asset / state directories
+my-cluster/
+*.tfstate
+*.tfstate.backup
+terraform.tfvars.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Build output
+/bin/
+/dist/
+
+# Dependency directories
+vendor/
