@@ -59,12 +59,13 @@ type AWSPlatform struct {
 }
 
 type GCPPlatform struct {
-	Project          string `yaml:"project" json:"project"`
-	Region           string `yaml:"region" json:"region"`
-	Zone             string `yaml:"zone" json:"zone"`
-	MachineType      string `yaml:"machineType" json:"machineType"`
-	BootDiskSizeGB   int    `yaml:"bootDiskSizeGB" json:"bootDiskSizeGB"`
-	CredentialsPath  string `yaml:"credentialsPath,omitempty" json:"credentialsPath,omitempty"`
+	Project         string `yaml:"project" json:"project"`
+	Region          string `yaml:"region" json:"region"`
+	Zone            string `yaml:"zone" json:"zone"`
+	MachineType     string `yaml:"machineType" json:"machineType"`
+	BootDiskSizeGB  int    `yaml:"bootDiskSizeGB" json:"bootDiskSizeGB"`
+	CredentialsPath string `yaml:"credentialsPath,omitempty" json:"credentialsPath,omitempty"`
+	DNSZoneName     string `yaml:"dnsZoneName,omitempty" json:"dnsZoneName,omitempty"`
 }
 
 type RHSM struct {
@@ -81,8 +82,8 @@ type Network struct {
 // DefaultInstallConfig returns a config with sensible defaults.
 func DefaultInstallConfig() *InstallConfig {
 	return &InstallConfig{
-		APIVersion: "v1",
-		OCPVersion: "4.14",
+		APIVersion:        "v1",
+		OCPVersion:        "4.14",
 		SSHPrivateKeyPath: "~/.ssh/id_rsa",
 		Platform: Platform{
 			AWS: &AWSPlatform{

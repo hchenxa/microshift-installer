@@ -227,10 +227,10 @@ func Interactive(cfg *types.InstallConfig) error {
 		}
 		if len(gcpQs) > 0 {
 			gcpAnswers := struct {
-				GcpProject       string
-				GcpZone          string
-				GcpMachineType   string
-				GcpBootDiskSize  int
+				GcpProject      string
+				GcpZone         string
+				GcpMachineType  string
+				GcpBootDiskSize int
 			}{}
 			if err := survey.Ask(gcpQs, &gcpAnswers); err != nil {
 				return fmt.Errorf("GCP interactive input cancelled: %w", err)
