@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: microshift-installer-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: microshift-installer-controller-manager
+  namespace: microshift-installer-system
+  labels:
+    control-plane: controller-manager
+spec:
+  selector:
+    matchLabels:
+      control-plane: controller-manager
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        control-plane: controller-manager
+    spec:
+      serviceAccountName: microshift-installer-controller-manager
+      containers:
+        - name: manager
+          image: microshift-installer:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /manager
+          args:
+            - --leader-elect=false
+          ports:
+            - name: metrics
+              containerPort: 8080
+              protocol: TCP
+            - name: healthz
+              containerPort: 8081
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          env:
+            # AWS credentials are picked up from environment variables
+            # Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY here if needed
+            # - name: AWS_ACCESS_KEY_ID
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: aws-credentials
+            #       key: access-key-id
+            # - name: AWS_SECRET_ACCESS_KEY
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: aws-credentials
+            #       key: secret-access-key
+            # - name: AWS_REGION
+            #   value: us-east-2
+            #
+            # GCP credentials - set GOOGLE_APPLICATION_CREDENTIALS to the
+            # path of the mounted service account key.
+            # - name: GOOGLE_APPLICATION_CREDENTIALS
+            #   value: /etc/gcp/sa-key.json
+          # volumeMounts:
+          #   - name: gcp-sa-key
+          #     mountPath: /etc/gcp
+          #     readOnly: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop:
+                - ALL
+      # volumes:
+      #   - name: gcp-sa-key
+      #     secret:
+      #       secretName: <gcp-sa-key-secret-name>
+      terminationGracePeriodSeconds: 10

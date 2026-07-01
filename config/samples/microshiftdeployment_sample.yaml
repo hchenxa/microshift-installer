@@ -1,0 +1,32 @@
+# Sample MicroShiftDeployment CR
+# Prerequisites:
+#   1. Create the install-config ConfigMap first:
+#      kubectl apply -f config/samples/install-config.yaml
+#   2. For GCP: create a Secret with your service account key:
+#      kubectl create secret generic gcp-sa-key \
+#        --from-file=service-account.json=/path/to/sa-key.json
+#   3. For AWS: ensure the operator pod has AWS_ACCESS_KEY_ID and
+#      AWS_SECRET_ACCESS_KEY environment variables set.
+apiVersion: cluster-install.io/v1alpha1
+kind: MicroShiftDeployment
+metadata:
+  name: my-cluster
+  namespace: default
+spec:
+  # Cluster name for cloud resource naming (defaults to metadata.name)
+  clusterName: my-cluster
+
+  # Reference the ConfigMap containing install-config.yaml
+  installConfigRef:
+    name: my-cluster-install-config
+
+  # (Optional) Cloud credential references
+  # credentialsRef:
+  #   gcpServiceAccountKey:
+  #     name: gcp-sa-key
+
+  # Provisioning timeout in seconds (default: 1800)
+  provisionTimeoutSeconds: 1800
+
+  # Auto-destroy cloud resources when this CR is deleted (default: true)
+  autoDestroy: true
