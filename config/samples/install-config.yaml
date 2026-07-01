@@ -1,0 +1,30 @@
+# Sample ConfigMap containing install-config.yaml
+# Create this first, then reference it in MicroShiftDeployment.spec.installConfigRef
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-cluster-install-config
+  namespace: default
+data:
+  install-config.yaml: |
+    apiVersion: v1
+    metadata:
+      name: my-cluster
+    baseDomain: example.com
+    cloudProvider: aws
+    ocpVersion: "4.14"
+    pullSecret: '{"auths":{"cloud.openshift.com":{"auth":"<base64-credentials>"}}}'
+    sshKey: |
+      ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ...
+    sshPrivateKeyPath: ~/.ssh/id_rsa
+    rhsm:
+      username: your-rhn-username
+      password: your-rhn-password
+    platform:
+      aws:
+        region: us-east-2
+        instanceType: t2.medium
+    network:
+      vpcCIDR: 10.0.0.0/16
+      publicSubnetCIDR: 10.0.0.0/20
+      privateSubnetCIDR: 10.0.16.0/20

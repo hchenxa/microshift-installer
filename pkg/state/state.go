@@ -43,9 +43,13 @@ func Load(path string) (*State, error) {
 }
 
 // Save persists the state to its file path.
+// If the state was created in-memory (no path), Save is a no-op.
 func (s *State) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.path == "" {
+		return nil // in-memory only
+	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshalling state: %w", err)

@@ -7,7 +7,15 @@ Unlike wrapping Terraform HCL, this installer uses the cloud provider's **native
 - **AWS**: [aws-sdk-go-v2](https://github.com/aws/aws-sdk-go-v2) — EC2, VPC, Route53
 - **GCP**: [google-cloud-go](https://github.com/googleapis/google-cloud-go) / [google-api-go-client](https://github.com/googleapis/google-api-go-client) — Compute Engine, Cloud DNS
 
-## Prerequisites
+The project provides two modes:
+- **CLI** (original) — run `microshift-installer` directly on your machine
+- **Kubernetes Operator** — manage clusters declaratively via CRDs inside a Kubernetes cluster
+
+---
+
+## CLI Mode
+
+### Prerequisites
 
 - **Go** 1.22+ (to build)
 - A **Red Hat subscription** (for RHEL + MicroShift)
@@ -20,25 +28,23 @@ Cloud-specific:
 | **AWS** | AWS credentials (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` or `~/.aws/credentials`); Route53 public hosted zone |
 | **GCP** | GCP project with Compute Engine, Cloud DNS, and Cloud NAT APIs enabled; Cloud DNS managed zone; service account key (JSON) optional |
 
-## Quick Start
+### Quick Start
 
 ```bash
-# Build
-git clone https://github.com/hchenxa/microshift-installer
-cd microshift-installer
-go build -o microshift-installer ./cmd/microshift-installer
+# Build the CLI
+make cli
 
 # Create a cluster (interactive mode — prompts for all required fields)
-./microshift-installer create cluster --dir=./my-cluster
+./bin/microshift-installer create cluster --dir=./my-cluster
 
 # Or use a pre-written install-config.yaml (see examples/)
-./microshift-installer create cluster --dir=./my-cluster
+./bin/microshift-installer create cluster --dir=./my-cluster
 
 # Destroy
-./microshift-installer destroy cluster --dir=./my-cluster
+./bin/microshift-installer destroy cluster --dir=./my-cluster
 ```
 
-## Commands
+### Commands
 
 | Command | Description |
 |---|---|
@@ -48,9 +54,9 @@ go build -o microshift-installer ./cmd/microshift-installer
 
 If `--dir` is not provided, it defaults to `~/.microshift-installer/<cluster-name>/`.
 
-## Configuration
+### Configuration
 
-### install-config.yaml
+#### install-config.yaml
 
 Full reference — see [`examples/install-config.yaml.example`](examples/install-config.yaml.example) for a completed template.
 
@@ -86,48 +92,11 @@ network:
   privateSubnetCIDR: 10.0.16.0/20                 # Optional — default: 10.0.16.0/20
 ```
 
-### Interactive mode
+#### Interactive mode
 
 If no `install-config.yaml` exists in the asset directory, the installer starts an interactive questionnaire covering all required fields.
 
-## Project Structure
-
-```
-microshift-installer/
-├── cmd/
-│   └── microshift-installer/
-│       └── main.go                        ← CLI entry point (cobra)
-├── pkg/
-│   ├── types/
-│   │   └── installconfig.go               ← InstallConfig struct + validation
-│   ├── config/
-│   │   ├── installconfig.go               ← YAML parse/save
-│   │   └── interactive.go                 ← Interactive prompts (survey)
-│   ├── asset/
-│   │   └── store.go                       ← Asset directory management
-│   ├── state/
-│   │   └── state.go                       ← Cluster resource state (JSON)
-│   └── platform/
-│       ├── platform.go                    ← Platform interface
-│       ├── aws.go                         ← AWS: EC2, VPC, Route53 via aws-sdk-go-v2
-│       └── gcp.go                         ← GCP: Compute Engine, DNS via google-cloud-go
-├── examples/
-│   └── install-config.yaml.example        ← Example config template
-├── go.mod / go.sum
-└── README.md
-```
-
-## How It Works
-
-1. **Config**: Loads `install-config.yaml` from the asset directory (or interactively creates one)
-2. **Create**: The selected platform implementation calls cloud SDK APIs directly:
-   - AWS: CreateVPC → CreateInternetGateway → CreateSubnet → CreateRouteTable → CreateSecurityGroup → ImportKeyPair → RunInstances → Route53 Upsert
-   - GCP: InsertNetwork → InsertSubnetwork → InsertRouter/NAT → InsertFirewall → InsertInstance → DNS Create
-3. **State**: Every created resource is recorded in `cluster-state.json` in the asset directory
-4. **Output**: Displays the node public IP, SSH command, and kubeconfig retrieval command
-5. **Destroy**: Reads the state file and deletes resources in reverse creation order
-
-## State Management
+### State Management
 
 The `cluster-state.json` file tracks every cloud resource. It is critical for destruction — keep it safe alongside the asset directory.
 
@@ -140,20 +109,192 @@ The `cluster-state.json` file tracks every cloud resource. It is critical for de
 }
 ```
 
-## Building from Source
+---
 
-```bash
-go build -o microshift-installer ./cmd/microshift-installer
+## Kubernetes Operator Mode
+
+Manage MicroShift clusters declaratively via Custom Resources inside a Kubernetes cluster.
+
+### Architecture
+
+```
+┌──────────────────────────────────────────────┐
+│              K8s API Server                   │
+│                                               │
+│  MicroShiftDeployment (CR)                    │
+│  ┌──────────────────────────────┐            │
+│  │ spec:                        │            │
+│  │   installConfigRef → ConfigMap│            │
+│  │   autoDestroy: true          │            │
+│  │ status:                      │            │
+│  │   phase: Ready/Failed        │            │
+│  └──────────┬───────────────────┘            │
+│             │  creates/owns                   │
+│             ▼                                 │
+│  MicroShiftProvisioner (CR)                   │
+│  ┌──────────────────────────────┐            │
+│  │ spec:                        │            │
+│  │   operation: Create/Destroy  │            │
+│  │   installConfig: {...}       │            │
+│  │ status:                      │            │
+│  │   phase: Running/Succeeded   │            │
+│  │   resources: [...]           │            │
+│  └──────────┬───────────────────┘            │
+│             │  runs async                     │
+│             ▼                                 │
+│  ┌──────────────────────┐                     │
+│  │ Provisioner Controller│──→ AWS/GCP SDK    │
+│  └──────────────────────┘                     │
+│                                               │
+│  ConfigMap (install-config.yaml)              │
+│  Secret (GCP SA Key)                          │
+└──────────────────────────────────────────────┘
 ```
 
-To cross-compile:
+### CRDs
 
-```bash
-GOOS=linux GOARCH=amd64 go build -o microshift-installer ./cmd/microshift-installer
+#### MicroShiftDeployment (`ms-deployment`)
+
+The user-facing CR that describes a desired cluster deployment.
+
+```yaml
+apiVersion: cluster-install.io/v1alpha1
+kind: MicroShiftDeployment
+metadata:
+  name: my-cluster
+spec:
+  clusterName: my-cluster
+  installConfigRef:
+    name: my-cluster-install-config
+  autoDestroy: true
 ```
 
-## Running Tests
+#### MicroShiftProvisioner (`ms-provisioner`)
+
+An internal CR that manages the actual provisioning operation. Created automatically by the deployment controller.
+
+```yaml
+apiVersion: cluster-install.io/v1alpha1
+kind: MicroShiftProvisioner
+spec:
+  clusterName: my-cluster
+  operation: Create        # or "Destroy"
+  installConfig: "..."     # deserialised from ConfigMap
+  cloudProvider: aws
+```
+
+### Workflow
+
+1. **Create**: User creates `MicroShiftDeployment` + ConfigMap → controller creates `MicroShiftProvisioner(operation=Create)` → async provisioning → status updated to `Ready`
+2. **Destroy** (auto): User deletes `MicroShiftDeployment` → finalizer blocks deletion → controller creates `MicroShiftProvisioner(operation=Destroy)` → resources torn down → finalizer removed
+
+### Deploy the Operator
 
 ```bash
-go test ./...
+# 1. Build the operator image
+make docker-build IMG=my-registry/microshift-installer:latest
+
+# 2. Push to your registry
+make docker-push IMG=my-registry/microshift-installer:latest
+
+# 3. Update config/manager/manager.yaml with your image name
+
+# 4. Deploy to cluster
+make deploy
+
+# 5. Create an install-config ConfigMap
+kubectl apply -f config/samples/install-config.yaml
+
+# 6. Create a MicroShiftDeployment
+kubectl apply -f config/samples/microshiftdeployment_sample.yaml
+
+# 7. Watch progress
+kubectl get msd -w
+kubectl get msp -w
+```
+
+### Cloud Credentials
+
+Configure cloud credentials in the operator's Deployment (`config/manager/manager.yaml`):
+
+```yaml
+env:
+  # AWS
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom:
+      secretKeyRef:
+        name: aws-credentials
+        key: access-key-id
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: aws-credentials
+        key: secret-access-key
+  # GCP
+  - name: GOOGLE_APPLICATION_CREDENTIALS
+    value: /etc/gcp/sa-key.json
+volumeMounts:
+  - name: gcp-sa-key
+    mountPath: /etc/gcp
+    readOnly: true
+```
+
+---
+
+## Building
+
+```bash
+# CLI binary (to bin/microshift-installer)
+make cli
+
+# Operator manager binary (to bin/manager)
+make build
+
+# Operator Docker image
+make docker-build
+```
+
+## Project Structure
+
+```
+microshift-installer/
+├── cmd/
+│   ├── microshift-installer/
+│   │   └── main.go                  ← CLI entry point (cobra)
+│   └── manager/
+│       └── main.go                  ← Operator entry point (controller-runtime)
+├── api/
+│   └── v1alpha1/                    ← CRD type definitions
+│       ├── groupversion_info.go
+│       ├── microshiftdeployment_types.go
+│       ├── microshiftprovisioner_types.go
+│       └── zz_generated.deepcopy.go
+├── controllers/
+│   ├── microshiftdeployment_controller.go
+│   └── microshiftprovisioner_controller.go
+├── config/
+│   ├── crd/                         ← CRD YAML manifests
+│   ├── rbac/                        ← RBAC resources
+│   ├── manager/                     ← Operator Deployment
+│   └── samples/                     ← Example CRs
+├── pkg/
+│   ├── types/
+│   │   └── installconfig.go         ← InstallConfig struct + validation
+│   ├── config/
+│   │   ├── installconfig.go         ← YAML parse/save
+│   │   └── interactive.go           ← Interactive prompts (survey)
+│   ├── asset/
+│   │   └── store.go                 ← Asset directory management
+│   ├── state/
+│   │   └── state.go                 ← Cluster resource state (JSON)
+│   └── platform/
+│       ├── platform.go              ← Platform interface
+│       ├── aws.go                   ← AWS: EC2, VPC, Route53 via aws-sdk-go-v2
+│       └── gcp.go                   ← GCP: Compute Engine, DNS via google-cloud-go
+├── examples/
+│   └── install-config.yaml.example
+├── Dockerfile
+├── Makefile
+├── go.mod / go.sum
+└── README.md
 ```
