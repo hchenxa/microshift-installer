@@ -4,16 +4,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ProvisionerOperation describes the operation a provisioner should perform.
-type ProvisionerOperation string
-
-const (
-	// OperationCreate means the provisioner is creating a new cluster.
-	OperationCreate ProvisionerOperation = "Create"
-	// OperationDestroy means the provisioner is tearing down a cluster.
-	OperationDestroy ProvisionerOperation = "Destroy"
-)
-
 // ProvisionerPhase describes the lifecycle phase of a provisioner.
 type ProvisionerPhase string
 
@@ -21,8 +11,7 @@ const (
 	// ProvisionerPhasePending means the provisioner has been created but work
 	// has not yet started.
 	ProvisionerPhasePending ProvisionerPhase = "Pending"
-	// ProvisionerPhaseRunning means the provisioner is actively creating or
-	// destroying resources.
+	// ProvisionerPhaseRunning means the provisioner is actively creating resources.
 	ProvisionerPhaseRunning ProvisionerPhase = "Running"
 	// ProvisionerPhaseSucceeded means the operation completed successfully.
 	ProvisionerPhaseSucceeded ProvisionerPhase = "Succeeded"
@@ -35,9 +24,6 @@ type MicroShiftProvisionerSpec struct {
 	// ClusterName is the name of the cluster (used for resource naming).
 	ClusterName string `json:"clusterName"`
 
-	// Operation is the operation to perform: "Create" or "Destroy".
-	Operation ProvisionerOperation `json:"operation"`
-
 	// InstallConfig is the full install configuration, serialised from the
 	// referenced ConfigMap by the deployment controller.
 	// +optional
@@ -49,11 +35,6 @@ type MicroShiftProvisionerSpec struct {
 	// CredentialsRef holds references to cloud-provider credential secrets.
 	// +optional
 	CredentialsRef *CredentialsRef `json:"credentialsRef,omitempty"`
-
-	// Resources lists the cloud resources to destroy. Only used when
-	// operation is "Destroy".
-	// +optional
-	Resources []ResourceRecord `json:"resources,omitempty"`
 }
 
 // MicroShiftProvisionerStatus defines the observed state.
@@ -70,8 +51,7 @@ type MicroShiftProvisionerStatus struct {
 	// +optional
 	ClusterInfo *ClusterInfo `json:"clusterInfo,omitempty"`
 
-	// Resources lists the cloud resources created (for Create) or destroyed
-	// (for Destroy).
+	// Resources lists the cloud resources created for this cluster.
 	// +optional
 	Resources []ResourceRecord `json:"resources,omitempty"`
 
@@ -83,10 +63,9 @@ type MicroShiftProvisionerStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:object:generate=true
 // +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="Operation",type="string",JSONPath=".spec.operation",description="Operation"
 // +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase",description="Current phase"
 
-// MicroShiftProvisioner is the Schema for managing cluster provisioning operations.
+// MicroShiftProvisioner is the Schema for creating cluster resources.
 type MicroShiftProvisioner struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

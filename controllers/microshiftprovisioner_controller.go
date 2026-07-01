@@ -6,13 +6,13 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-	"gopkg.in/yaml.v3"
 
 	v1alpha1 "github.com/hchenxa/microshift-installer/api/v1alpha1"
 	"github.com/hchenxa/microshift-installer/pkg/platform"
@@ -25,8 +25,6 @@ type MicroShiftProvisionerReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
 
-	// running tracks in-flight operations so we know if a Running-phase CR
-	// has a goroutine working on it or if it was left dangling after a restart.
 	mu      sync.Mutex
 	running map[k8stypes.NamespacedName]context.CancelFunc
 }
@@ -46,11 +44,9 @@ func (r *MicroShiftProvisionerReconciler) Reconcile(ctx context.Context, req ctr
 
 	switch prov.Status.Phase {
 	case "", v1alpha1.ProvisionerPhasePending:
-		return r.startOperation(ctx, &prov)
-
+		return r.startProvision(ctx, &prov)
 	case v1alpha1.ProvisionerPhaseRunning:
-		return r.checkOperation(ctx, &prov)
-
+		return r.checkProvision(ctx, &prov)
 	case v1alpha1.ProvisionerPhaseSucceeded, v1alpha1.ProvisionerPhaseFailed:
 		return ctrl.Result{}, nil
 	}
@@ -58,20 +54,17 @@ func (r *MicroShiftProvisionerReconciler) Reconcile(ctx context.Context, req ctr
 	return ctrl.Result{}, nil
 }
 
-// startOperation sets the phase to Running and launches an async goroutine.
-func (r *MicroShiftProvisionerReconciler) startOperation(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) (ctrl.Result, error) {
+func (r *MicroShiftProvisionerReconciler) startProvision(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
-	logger.Info("Starting provisioner operation", "provisioner", prov.Name, "operation", prov.Spec.Operation)
+	logger.Info("Starting provision", "provisioner", prov.Name, "cluster", prov.Spec.ClusterName)
 
 	prov.Status.Phase = v1alpha1.ProvisionerPhaseRunning
 	prov.Status.ObservedGeneration = prov.Generation
-
-	r.setProvisionerCondition(prov, metav1.ConditionFalse, "Running", "Operation in progress")
+	r.setProvisionerCondition(prov, metav1.ConditionFalse, "Running", "Provision in progress")
 	if err := r.Status().Update(ctx, prov); err != nil {
 		return ctrl.Result{}, err
 	}
 
-	// Launch async worker
 	nn := k8stypes.NamespacedName{Name: prov.Name, Namespace: prov.Namespace}
 	wCtx, cancel := context.WithCancel(context.Background())
 
@@ -85,13 +78,12 @@ func (r *MicroShiftProvisionerReconciler) startOperation(ctx context.Context, pr
 	r.running[nn] = cancel
 	r.mu.Unlock()
 
-	go r.runOperation(wCtx, nn, prov.Spec.CloudProvider)
+	go r.runCreate(wCtx, nn)
 
 	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 }
 
-// checkOperation verifies whether the running goroutine has completed.
-func (r *MicroShiftProvisionerReconciler) checkOperation(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) (ctrl.Result, error) {
+func (r *MicroShiftProvisionerReconciler) checkProvision(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) (ctrl.Result, error) {
 	nn := k8stypes.NamespacedName{Name: prov.Name, Namespace: prov.Namespace}
 
 	r.mu.Lock()
@@ -102,20 +94,16 @@ func (r *MicroShiftProvisionerReconciler) checkOperation(ctx context.Context, pr
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 	}
 
-	// No goroutine found — either completed or lost after restart.
 	logger := log.FromContext(ctx)
-	logger.Info("No running operation found, restarting", "provisioner", prov.Name)
-
+	logger.Info("No running provision found, restarting", "provisioner", prov.Name)
 	prov.Status.Phase = v1alpha1.ProvisionerPhasePending
 	_ = r.Status().Update(ctx, prov)
-
 	return ctrl.Result{Requeue: true}, nil
 }
 
-// runOperation executes the provisioning operation in the background.
-func (r *MicroShiftProvisionerReconciler) runOperation(ctx context.Context, nn k8stypes.NamespacedName, cloudProvider string) {
+func (r *MicroShiftProvisionerReconciler) runCreate(ctx context.Context, nn k8stypes.NamespacedName) {
 	logger := log.FromContext(ctx)
-	logger.Info("Operation worker started", "provisioner", nn.Name)
+	logger.Info("Provision worker started", "provisioner", nn.Name)
 
 	defer func() {
 		r.mu.Lock()
@@ -125,62 +113,39 @@ func (r *MicroShiftProvisionerReconciler) runOperation(ctx context.Context, nn k
 
 	var prov v1alpha1.MicroShiftProvisioner
 	if err := r.Get(ctx, nn, &prov); err != nil {
-		logger.Error(err, "Failed to get provisioner for operation")
+		logger.Error(err, "Failed to get provisioner")
 		return
 	}
-
-	switch prov.Spec.Operation {
-	case v1alpha1.OperationCreate:
-		r.runCreate(ctx, &prov)
-	case v1alpha1.OperationDestroy:
-		r.runDestroy(ctx, &prov)
-	default:
-		r.setFailed(ctx, &prov, fmt.Sprintf("unknown operation: %s", prov.Spec.Operation))
-	}
-}
-
-// runCreate executes the cluster creation workflow.
-func (r *MicroShiftProvisionerReconciler) runCreate(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) {
-	logger := log.FromContext(ctx)
-	logger.Info("Running Create operation", "cluster", prov.Spec.ClusterName)
 
 	// 1. Parse install config
 	cfg := &coretypes.InstallConfig{}
 	if err := yaml.Unmarshal([]byte(prov.Spec.InstallConfig), cfg); err != nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("parsing install config: %s", err))
+		r.setProvisionFailed(ctx, &prov, fmt.Sprintf("parsing install config: %s", err))
 		return
 	}
-
-	// Default values not in the YAML
 	if cfg.Metadata.Name == "" {
 		cfg.Metadata.Name = prov.Spec.ClusterName
 	}
-
-	// 2. Validate config
 	if err := cfg.Validate(); err != nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("invalid install config: %s", err))
+		r.setProvisionFailed(ctx, &prov, fmt.Sprintf("invalid install config: %s", err))
 		return
 	}
 
-	// 3. Create platform
+	// 2. Create platform and run provisioning
 	plat := platform.New(cfg)
 	if plat == nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("unsupported cloud provider: %s", cfg.CloudProvider))
+		r.setProvisionFailed(ctx, &prov, fmt.Sprintf("unsupported cloud provider: %s", cfg.CloudProvider))
 		return
 	}
 
-	// 4. Run provisioning
 	st := &state.State{}
 	info, err := plat.Create(ctx, cfg, st)
 	if err != nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("provisioning failed: %s", err))
+		r.setProvisionFailed(ctx, &prov, fmt.Sprintf("provisioning failed: %s", err))
 		return
 	}
 
-	// 5. Convert state resources to our CRD type
-	resources := convertResources(st.All())
-
-	// 6. Update status
+	// 3. Update status
 	prov.Status.Phase = v1alpha1.ProvisionerPhaseSucceeded
 	prov.Status.ClusterInfo = &v1alpha1.ClusterInfo{
 		NodePublicIP:      info.NodePublicIP,
@@ -188,87 +153,18 @@ func (r *MicroShiftProvisionerReconciler) runCreate(ctx context.Context, prov *v
 		KubeconfigCommand: info.KubeconfigCmd,
 		DNSFQDN:           info.DNSFQDN,
 	}
-	prov.Status.Resources = resources
-	r.setProvisionerCondition(prov, metav1.ConditionTrue, "Succeeded",
+	prov.Status.Resources = convertResources(st.All())
+	r.setProvisionerCondition(&prov, metav1.ConditionTrue, "Succeeded",
 		"Cluster provisioning completed")
-
-	if err := r.Status().Update(ctx, prov); err != nil {
-		logger.Error(err, "Failed to update provisioner status after Create")
+	if err := r.Status().Update(ctx, &prov); err != nil {
+		logger.Error(err, "Failed to update provisioner status")
 	}
-	logger.Info("Create operation completed successfully", "cluster", prov.Spec.ClusterName)
+	logger.Info("Provision completed successfully", "cluster", prov.Spec.ClusterName)
 }
 
-// runDestroy executes the cluster teardown workflow.
-func (r *MicroShiftProvisionerReconciler) runDestroy(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner) {
+func (r *MicroShiftProvisionerReconciler) setProvisionFailed(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner, msg string) {
 	logger := log.FromContext(ctx)
-	logger.Info("Running Destroy operation", "cluster", prov.Spec.ClusterName)
-
-	// 1. Build state from the resources stored on the provisioner
-	st := &state.State{}
-	for _, res := range prov.Spec.Resources {
-		st.Add(state.Resource{
-			Name:     res.Name,
-			Type:     res.Type,
-			Provider: res.Provider,
-			ID:       res.ID,
-		})
-	}
-
-	// 2. Build minimal install config
-	cfg := &coretypes.InstallConfig{
-		CloudProvider: prov.Spec.CloudProvider,
-		Metadata: coretypes.Metadata{
-			Name: prov.Spec.ClusterName,
-		},
-		Platform: getPlatformDefaults(prov.Spec.CloudProvider),
-	}
-
-	// 3. Parse install config for cloud-specific settings if available
-	if prov.Spec.InstallConfig != "" {
-		var parsed coretypes.InstallConfig
-		if err := yaml.Unmarshal([]byte(prov.Spec.InstallConfig), &parsed); err == nil {
-			if parsed.Platform.AWS != nil && parsed.Platform.AWS.Region != "" {
-				cfg.Platform.AWS = parsed.Platform.AWS
-			}
-			if parsed.Platform.GCP != nil && parsed.Platform.GCP.Project != "" {
-				cfg.Platform.GCP = parsed.Platform.GCP
-			}
-			if parsed.BaseDomain != "" {
-				cfg.BaseDomain = parsed.BaseDomain
-			}
-		}
-	}
-
-	// 4. Create platform
-	plat := platform.New(cfg)
-	if plat == nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("unsupported cloud provider: %s", cfg.CloudProvider))
-		return
-	}
-
-	// 5. Run destruction
-	if err := plat.Destroy(ctx, st); err != nil {
-		r.setFailed(ctx, prov, fmt.Sprintf("destruction failed: %s", err))
-		return
-	}
-
-	// 6. Update status
-	prov.Status.Phase = v1alpha1.ProvisionerPhaseSucceeded
-	r.setProvisionerCondition(prov, metav1.ConditionTrue, "Succeeded",
-		"Cluster destruction completed")
-
-	if err := r.Status().Update(ctx, prov); err != nil {
-		logger.Error(err, "Failed to update provisioner status after Destroy")
-	}
-	logger.Info("Destroy operation completed successfully", "cluster", prov.Spec.ClusterName)
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-func (r *MicroShiftProvisionerReconciler) setFailed(ctx context.Context, prov *v1alpha1.MicroShiftProvisioner, msg string) {
-	logger := log.FromContext(ctx)
-	logger.Error(nil, "Operation failed", "provisioner", prov.Name, "error", msg)
-
+	logger.Error(nil, "Provision failed", "provisioner", prov.Name, "error", msg)
 	prov.Status.Phase = v1alpha1.ProvisionerPhaseFailed
 	r.setProvisionerCondition(prov, metav1.ConditionFalse, "Failed", msg)
 	_ = r.Status().Update(ctx, prov)
@@ -286,11 +182,8 @@ func (r *MicroShiftProvisionerReconciler) setProvisionerCondition(prov *v1alpha1
 		}
 	}
 	prov.Status.Conditions = append(prov.Status.Conditions, metav1.Condition{
-		Type:               "Completed",
-		Status:             status,
-		LastTransitionTime: now,
-		Reason:             reason,
-		Message:            message,
+		Type: "Completed", Status: status,
+		LastTransitionTime: now, Reason: reason, Message: message,
 	})
 }
 
@@ -298,31 +191,10 @@ func convertResources(stResources []state.Resource) []v1alpha1.ResourceRecord {
 	out := make([]v1alpha1.ResourceRecord, len(stResources))
 	for i, r := range stResources {
 		out[i] = v1alpha1.ResourceRecord{
-			Name:     r.Name,
-			Type:     r.Type,
-			Provider: r.Provider,
-			ID:       r.ID,
+			Name: r.Name, Type: r.Type, Provider: r.Provider, ID: r.ID,
 		}
 	}
 	return out
-}
-
-func getPlatformDefaults(cloudProvider string) coretypes.Platform {
-	switch cloudProvider {
-	case "aws":
-		return coretypes.Platform{
-			AWS: &coretypes.AWSPlatform{Region: "us-east-2"},
-		}
-	case "gcp":
-		return coretypes.Platform{
-			GCP: &coretypes.GCPPlatform{
-				Project: "default",
-				Region:  "us-central1",
-				Zone:    "us-central1-a",
-			},
-		}
-	}
-	return coretypes.Platform{}
 }
 
 func (r *MicroShiftProvisionerReconciler) SetupWithManager(mgr ctrl.Manager) error {

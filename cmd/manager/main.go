@@ -45,7 +45,7 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(true)))
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme:                 scheme,
+		Scheme: scheme,
 		Metrics: server.Options{
 			BindAddress: metricsAddr,
 		},
@@ -72,6 +72,14 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Unable to create controller", "controller", "MicroShiftProvisioner")
+		os.Exit(1)
+	}
+
+	if err := (&controllers.MicroShiftDeprovisionerReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Unable to create controller", "controller", "MicroShiftDeprovisioner")
 		os.Exit(1)
 	}
 

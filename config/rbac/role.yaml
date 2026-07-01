@@ -31,6 +31,19 @@ rules:
       - patch
       - delete
   - apiGroups:
+      - cluster-install.io
+    resources:
+      - microshiftdeprovisioners
+      - microshiftdeprovisioners/status
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
       - ""
     resources:
       - configmaps

@@ -30,6 +30,8 @@ type MicroShiftDeploymentReconciler struct {
 // +kubebuilder:rbac:groups=cluster-install.io,resources=microshiftdeployments/finalizers,verbs=update
 // +kubebuilder:rbac:groups=cluster-install.io,resources=microshiftprovisioners,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=cluster-install.io,resources=microshiftprovisioners/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=cluster-install.io,resources=microshiftdeprovisioners,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=cluster-install.io,resources=microshiftdeprovisioners/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
@@ -113,10 +115,9 @@ func (r *MicroShiftDeploymentReconciler) startProvisioning(ctx context.Context, 
 			Namespace: deploy.Namespace,
 		},
 		Spec: v1alpha1.MicroShiftProvisionerSpec{
-			ClusterName:   clusterName,
-			Operation:     v1alpha1.OperationCreate,
-			InstallConfig: installConfigYAML,
-			CloudProvider: cloudProvider,
+			ClusterName:    clusterName,
+			InstallConfig:  installConfigYAML,
+			CloudProvider:  cloudProvider,
 			CredentialsRef: cloneCredentialsRef(deploy.Spec.CredentialsRef),
 		},
 	}
@@ -201,17 +202,17 @@ func (r *MicroShiftDeploymentReconciler) reconcileDelete(ctx context.Context, de
 	if clusterName == "" {
 		clusterName = deploy.Name
 	}
-	provName := fmt.Sprintf("%s-destroy", clusterName)
+	deprovName := fmt.Sprintf("%s-deprovisioner", clusterName)
 
-	// Check if a destroy provisioner already exists
-	var existingProv v1alpha1.MicroShiftProvisioner
-	if err := r.Get(ctx, types.NamespacedName{Name: provName, Namespace: deploy.Namespace}, &existingProv); err == nil {
-		switch existingProv.Status.Phase {
-		case v1alpha1.ProvisionerPhaseSucceeded:
+	// Check if a deprovisioner already exists
+	var existingDeprov v1alpha1.MicroShiftDeprovisioner
+	if err := r.Get(ctx, types.NamespacedName{Name: deprovName, Namespace: deploy.Namespace}, &existingDeprov); err == nil {
+		switch existingDeprov.Status.Phase {
+		case v1alpha1.DeprovisionerPhaseSucceeded:
 			controllerutil.RemoveFinalizer(deploy, v1alpha1.MicroShiftDeploymentFinalizer)
 			return ctrl.Result{}, r.Update(ctx, deploy)
-		case v1alpha1.ProvisionerPhaseFailed:
-			logger.Info("Destroy failed, removing finalizer (manual cleanup may be needed)")
+		case v1alpha1.DeprovisionerPhaseFailed:
+			logger.Info("Deprovision failed, removing finalizer (manual cleanup may be needed)")
 			controllerutil.RemoveFinalizer(deploy, v1alpha1.MicroShiftDeploymentFinalizer)
 			return ctrl.Result{}, r.Update(ctx, deploy)
 		default:
@@ -221,8 +222,8 @@ func (r *MicroShiftDeploymentReconciler) reconcileDelete(ctx context.Context, de
 		}
 	}
 
-	// Create a destroy provisioner
-	logger.Info("Creating destroy provisioner", "deployment", deploy.Name)
+	// Create a deprovisioner
+	logger.Info("Creating deprovisioner", "deployment", deploy.Name)
 
 	installConfigYAML, err := r.readInstallConfig(ctx, deploy)
 	if err != nil {
@@ -239,22 +240,21 @@ func (r *MicroShiftDeploymentReconciler) reconcileDelete(ctx context.Context, de
 		return ctrl.Result{}, r.Update(ctx, deploy)
 	}
 
-	prov := &v1alpha1.MicroShiftProvisioner{
+	deprov := &v1alpha1.MicroShiftDeprovisioner{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      provName,
+			Name:      deprovName,
 			Namespace: deploy.Namespace,
 		},
-		Spec: v1alpha1.MicroShiftProvisionerSpec{
-			ClusterName:   clusterName,
-			Operation:     v1alpha1.OperationDestroy,
-			InstallConfig: installConfigYAML,
-			CloudProvider: cloudProvider,
-			Resources:     deploy.Status.Resources,
+		Spec: v1alpha1.MicroShiftDeprovisionerSpec{
+			ClusterName:    clusterName,
+			CloudProvider:  cloudProvider,
+			InstallConfig:  installConfigYAML,
+			Resources:      deploy.Status.Resources,
 			CredentialsRef: cloneCredentialsRef(deploy.Spec.CredentialsRef),
 		},
 	}
 
-	if err := r.Create(ctx, prov); err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := r.Create(ctx, deprov); err != nil && !apierrors.IsAlreadyExists(err) {
 		return ctrl.Result{}, err
 	}
 

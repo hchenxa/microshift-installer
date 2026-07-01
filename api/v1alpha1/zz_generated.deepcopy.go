@@ -247,11 +247,6 @@ func (in *MicroShiftProvisionerSpec) DeepCopyInto(out *MicroShiftProvisionerSpec
 		*out = new(CredentialsRef)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.Resources != nil {
-		in, out := &in.Resources, &out.Resources
-		*out = make([]ResourceRecord, len(*in))
-		copy(*out, *in)
-	}
 }
 
 func (in *MicroShiftProvisionerSpec) DeepCopy() *MicroShiftProvisionerSpec {
@@ -352,6 +347,118 @@ func (in *MicroShiftProvisionerList) DeepCopy() *MicroShiftProvisionerList {
 }
 
 func (in *MicroShiftProvisionerList) DeepCopyObject() runtime.Object {
+	if c := in.DeepCopy(); c != nil {
+		return c
+	}
+	return nil
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// MicroShiftDeprovisionerSpec
+// ──────────────────────────────────────────────────────────────────────────────
+
+func (in *MicroShiftDeprovisionerSpec) DeepCopyInto(out *MicroShiftDeprovisionerSpec) {
+	*out = *in
+	if in.Resources != nil {
+		in, out := &in.Resources, &out.Resources
+		*out = make([]ResourceRecord, len(*in))
+		copy(*out, *in)
+	}
+	if in.CredentialsRef != nil {
+		in, out := &in.CredentialsRef, &out.CredentialsRef
+		*out = new(CredentialsRef)
+		(*in).DeepCopyInto(*out)
+	}
+}
+
+func (in *MicroShiftDeprovisionerSpec) DeepCopy() *MicroShiftDeprovisionerSpec {
+	if in == nil {
+		return nil
+	}
+	out := new(MicroShiftDeprovisionerSpec)
+	in.DeepCopyInto(out)
+	return out
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// MicroShiftDeprovisionerStatus
+// ──────────────────────────────────────────────────────────────────────────────
+
+func (in *MicroShiftDeprovisionerStatus) DeepCopyInto(out *MicroShiftDeprovisionerStatus) {
+	*out = *in
+	if in.Conditions != nil {
+		in, out := &in.Conditions, &out.Conditions
+		*out = make([]metav1.Condition, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
+		}
+	}
+}
+
+func (in *MicroShiftDeprovisionerStatus) DeepCopy() *MicroShiftDeprovisionerStatus {
+	if in == nil {
+		return nil
+	}
+	out := new(MicroShiftDeprovisionerStatus)
+	in.DeepCopyInto(out)
+	return out
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// MicroShiftDeprovisioner
+// ──────────────────────────────────────────────────────────────────────────────
+
+func (in *MicroShiftDeprovisioner) DeepCopyInto(out *MicroShiftDeprovisioner) {
+	*out = *in
+	out.TypeMeta = in.TypeMeta
+	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
+	in.Spec.DeepCopyInto(&out.Spec)
+	in.Status.DeepCopyInto(&out.Status)
+}
+
+func (in *MicroShiftDeprovisioner) DeepCopy() *MicroShiftDeprovisioner {
+	if in == nil {
+		return nil
+	}
+	out := new(MicroShiftDeprovisioner)
+	in.DeepCopyInto(out)
+	return out
+}
+
+func (in *MicroShiftDeprovisioner) DeepCopyObject() runtime.Object {
+	if c := in.DeepCopy(); c != nil {
+		return c
+	}
+	return nil
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// MicroShiftDeprovisionerList
+// ──────────────────────────────────────────────────────────────────────────────
+
+func (in *MicroShiftDeprovisionerList) DeepCopyInto(out *MicroShiftDeprovisionerList) {
+	*out = *in
+	out.TypeMeta = in.TypeMeta
+	in.ListMeta.DeepCopyInto(&out.ListMeta)
+	if in.Items != nil {
+		in, out := &in.Items, &out.Items
+		*out = make([]MicroShiftDeprovisioner, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
+		}
+	}
+}
+
+func (in *MicroShiftDeprovisionerList) DeepCopy() *MicroShiftDeprovisionerList {
+	if in == nil {
+		return nil
+	}
+	out := new(MicroShiftDeprovisionerList)
+	in.DeepCopyInto(out)
+	return out
+}
+
+func (in *MicroShiftDeprovisionerList) DeepCopyObject() runtime.Object {
 	if c := in.DeepCopy(); c != nil {
 		return c
 	}

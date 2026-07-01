@@ -20,10 +20,6 @@ spec:
       subresources:
         status: {}
       additionalPrinterColumns:
-        - name: Operation
-          type: string
-          jsonPath: .spec.operation
-          description: Operation
         - name: Phase
           type: string
           jsonPath: .status.phase
@@ -47,18 +43,11 @@ spec:
               type: object
               required:
                 - clusterName
-                - operation
                 - cloudProvider
               properties:
                 clusterName:
                   type: string
                   description: Cluster name used for resource naming.
-                operation:
-                  type: string
-                  description: Operation to perform.
-                  enum:
-                    - Create
-                    - Destroy
                 installConfig:
                   type: string
                   description: Full install configuration YAML.
@@ -80,25 +69,6 @@ spec:
                           type: string
                       required:
                         - name
-                resources:
-                  type: array
-                  description: Cloud resources to destroy (used when operation is Destroy).
-                  items:
-                    type: object
-                    required:
-                      - name
-                      - type
-                      - provider
-                      - id
-                    properties:
-                      name:
-                        type: string
-                      type:
-                        type: string
-                      provider:
-                        type: string
-                      id:
-                        type: string
             status:
               type: object
               properties:
@@ -151,7 +121,7 @@ spec:
                       type: string
                 resources:
                   type: array
-                  description: Cloud resources created or destroyed.
+                  description: Cloud resources created for this cluster.
                   items:
                     type: object
                     required:
