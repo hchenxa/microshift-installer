@@ -1,6 +1,6 @@
 # Binary
-microshift-installer
-microshift-installer.exe
+/microshift-installer
+/microshift-installer.exe
 
 # Asset / state directories
 my-cluster/
